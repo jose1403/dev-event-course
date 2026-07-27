@@ -1,63 +1,87 @@
-import { MongoClient, Db } from 'mongodb';
-
-// Variable global para cachear la conexión del cliente MongoDB
-// Esto previene múltiples conexiones durante el desarrollo con hot-reloading
-let cachedClient: MongoClient | null = null;
-let cachedDb: Db | null = null;
+import mongoose from "mongoose";
 
 /**
- * Conecta a MongoDB y retorna el cliente y la base de datos
- * Implementa caching para evitar múltiples conexiones en desarrollo
- * 
- * @param uri - URI de conexión de MongoDB desde variables de entorno
- * @param dbName - Nombre de la base de datos
- * @returns Objeto con el cliente y la base de datos conectados
- * @throws Error si la URI de MongoDB no está definida o la conexión falla
+ * The MongoDB connection string, read from environment variables.
+ * We fail fast at startup if it's missing, since the app can't run without it.
  */
-export async function connectToDatabase(uri: string, dbName: string): Promise<{ client: MongoClient; db: Db }> {
-  // Verificar que la URI de MongoDB esté definida
-  if (!uri) {
-    throw new Error('MongoDB URI is not defined in environment variables');
+const MONGODB_URI = process.env.MONGODB_URI;
+
+if (!MONGODB_URI) {
+  throw new Error(
+      "Please define the MONGODB_URI environment variable inside .env.local"
+  );
+}
+
+/**
+ * Shape of the cached connection object we store on the global scope.
+ * `conn` holds the active Mongoose instance once connected.
+ * `promise` holds the in-flight connection promise while connecting,
+ * so concurrent calls don't trigger multiple connection attempts.
+ */
+interface MongooseCache {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
+}
+
+/**
+ * In development, Next.js clears the Node.js module cache on every request
+ * (due to hot reloading), which would normally create a new database
+ * connection every time. To prevent this, we attach the cached connection
+ * to the global object, which persists across module reloads.
+ *
+ * We extend the global type here (instead of using `any`) to keep this
+ * fully type-safe.
+ */
+declare global {
+  // eslint-disable-next-line no-var
+  var mongooseCache: MongooseCache | undefined;
+}
+
+// Reuse the existing cache if it exists, otherwise initialize a fresh one.
+const cached: MongooseCache = global.mongooseCache ?? {
+  conn: null,
+  promise: null,
+};
+
+// Store the cache back on the global object (only relevant the first time).
+global.mongooseCache = cached;
+
+/**
+ * Connects to MongoDB using Mongoose, reusing a cached connection when
+ * available. This is the function you should import and call anywhere
+ * you need database access (e.g. in API routes or server actions).
+ *
+ * @returns A promise that resolves to the active Mongoose instance.
+ */
+export async function connectToDatabase(): Promise<typeof mongoose> {
+  // If we already have an active connection, return it immediately.
+  if (cached.conn) {
+    return cached.conn;
   }
 
-  // Si ya existe una conexión cacheada, retornarla
-  if (cachedClient && cachedDb) {
-    return { client: cachedClient, db: cachedDb };
-  }
+  // If a connection attempt is already in progress, reuse that promise
+  // instead of starting a new connection.
+  if (!cached.promise) {
+    const options: mongoose.ConnectOptions = {
+      // Disables Mongoose's buffering of commands issued before the
+      // connection is established, so errors surface immediately
+      // instead of silently queuing.
+      bufferCommands: false,
+    };
 
-  // Crear nueva instancia del cliente MongoDB con opciones de configuración
-  const client = new MongoClient(uri, {
-    maxPoolSize: 10, // Máximo de conexiones en el pool
-    serverSelectionTimeoutMS: 5000, // Timeout para selección de servidor
-    socketTimeoutMS: 45000, // Timeout para operaciones de socket
-  });
+    cached.promise = mongoose.connect(MONGODB_URI as string, options);
+  }
 
   try {
-    // Establecer conexión con el servidor
-    await client.connect();
-    
-    // Obtener referencia a la base de datos
-    const db: Db = client.db(dbName);
-
-    // Cachear el cliente y la base de datos para reuso posterior
-    cachedClient = client;
-    cachedDb = db;
-
-    return { client, db };
+    cached.conn = await cached.promise;
   } catch (error) {
-    // Lanzar error con contexto si la conexión falla
-    throw new Error(`Failed to connect to MongoDB: ${error instanceof Error ? error.message : String(error)}`);
+    // Reset the promise on failure so the next call can retry the
+    // connection instead of being stuck with a rejected promise forever.
+    cached.promise = null;
+    throw error;
   }
+
+  return cached.conn;
 }
 
-/**
- * Cierra la conexión cacheada de MongoDB
- * Útil para pruebas o limpieza de recursos
- */
-export async function closeDatabaseConnection(): Promise<void> {
-  if (cachedClient) {
-    await cachedClient.close();
-    cachedClient = null;
-    cachedDb = null;
-  }
-}
+export default connectToDatabase;
