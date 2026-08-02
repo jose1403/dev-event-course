@@ -121,38 +121,36 @@ const EventSchema: Schema = new Schema(
 EventSchema.index({ slug: 1 });
 
 // Pre-save hook: genera slug desde title, normaliza fecha y tiempo
-EventSchema.pre('save', async function (next) {
-  const event = this as IEvent;
+EventSchema.pre('save', function (this: IEvent) {
+    const event = this;
 
-  // Generar slug solo si el título cambió o no existe slug
-  if (event.isModified('title') || !event.slug) {
-    // Convertir a minúsculas, reemplazar espacios y caracteres especiales con guiones
-    event.slug = event.title
-      .toLowerCase()
-      .trim()
-      .replace(/[^\w\s-]/g, '') // Eliminar caracteres especiales
-      .replace(/\s+/g, '-') // Reemplazar espacios con guiones
-      .replace(/-+/g, '-'); // Eliminar guiones múltiples
-  }
-
-  // Validar y normalizar fecha a formato ISO
-  if (event.isModified('date')) {
-    const parsedDate = new Date(event.date);
-    if (isNaN(parsedDate.getTime())) {
-      return next(new Error('Invalid date format'));
+    // Generar slug solo si el título cambió o no existe slug
+    if (event.isModified('title') || !event.slug) {
+        // Convertir a minúsculas, reemplazar espacios y caracteres especiales con guiones
+        event.slug = event.title
+            .toLowerCase()
+            .trim()
+            .replace(/[^\w\s-]/g, '') // Eliminar caracteres especiales
+            .replace(/\s+/g, '-') // Reemplazar espacios con guiones
+            .replace(/-+/g, '-'); // Eliminar guiones múltiples
     }
-    event.date = parsedDate.toISOString().split('T')[0]; // YYYY-MM-DD
-  }
 
-  // Normalizar formato de tiempo (HH:MM AM/PM o 24h)
-  if (event.isModified('time')) {
-    const timeRegex = /^([01]?[0-9]|2[0-3]):[0-5][0-9](\s?[AP]M)?$/i;
-    if (!timeRegex.test(event.time)) {
-      return next(new Error('Invalid time format. Use HH:MM or HH:MM AM/PM'));
+    // Validar y normalizar fecha a formato ISO
+    if (event.isModified('date')) {
+        const parsedDate = new Date(event.date);
+        if (isNaN(parsedDate.getTime())) {
+            throw new Error('Invalid date format');
+        }
+        event.date = parsedDate.toISOString().split('T')[0]; // YYYY-MM-DD
     }
-  }
 
-  next();
+    // Normalizar formato de tiempo (HH:MM AM/PM o 24h)
+    if (event.isModified('time')) {
+        const timeRegex = /^([01]?[0-9]|2[0-3]):[0-5][0-9](\s?[AP]M)?$/i;
+        if (!timeRegex.test(event.time)) {
+            throw new Error('Invalid time format. Use HH:MM or HH:MM AM/PM');
+        }
+    }
 });
 
 // Evitar recreación del modelo si ya existe (para hot-reloading)
