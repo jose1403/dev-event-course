@@ -1,17 +1,28 @@
-import {addAzureParams} from "mongodb/src/client-side-encryption/providers/azure";
 import {notFound} from "next/navigation";
-import {useIntersection} from "next/dist/client/use-intersection";
-import dns from 'node:dns';
+
 import Image from "next/image";
 import BookEvent from "@/components/BookEvent";
 import {getSimilarEventsBySlug} from "@/lib/actions/event.actions";
 import {IEvent} from "@/database/event.model";
 import EventCard from "@/components/EventCard";
-import {cacheLife} from "next/cache";
+import Event from "@/database/event.model";
+import {connectToDatabase} from "@/lib/mongodb";
+import { cacheLife } from 'next/cache';
 
 // Fuerza a Node.js a usar los DNS de Google en lugar de los del sistema local/WSL
-dns.setServers(['8.8.8.8', '1.1.1.1']);
+async function getCachedEvent(slug: string) {
+    'use cache';
+    cacheLife('hours'); // Define el tiempo de vida de la caché (ej: hours, days, max)
 
+    await connectToDatabase();
+    const normalizedSlug = slug.toLowerCase();
+    const rawEvent = await Event.findOne({ slug: normalizedSlug }).lean();
+
+    if (!rawEvent) return null;
+
+    // Sanitizamos para convertir ObjectIds y Dates a objetos planos
+    return JSON.parse(JSON.stringify(rawEvent));
+}
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
 
 
@@ -41,25 +52,25 @@ const EventTags= ({tags}:{tags:string[]})=>(
 
     </div>
 )
-const EvenDetailsPage = async ({params}:{params:Promise<{slug:string}>}) => {
-    'use cache';
-    cacheLife('hours');
+const EventDetailsPage = async ({params}:{params:Promise<{slug:string}>}) => {
 
     const {slug}= await params;
-    console.log("DESDE EVENTOS TENGO: ", slug)
-    const request= await fetch(`${BASE_URL}/api/events/${slug}`);
-    if (!request.ok) return notFound();
+    //const event = await Event.findOne({slug}).lean()
+    const event = await getCachedEvent(slug);
+    //const request= await fetch(`${BASE_URL}/api/events/${slug}`);
+    //if (!request.ok) return notFound();
+    if (!event || !event.description) return notFound();
 
 
     // 1. Si la petición falla (status 404, 500, etc.)
 
-    const response = await request.json();
+    //const response = await request.json();
 
     // 2. Extraemos 'data' porque así es como responde tu API
-    const event = response.data;
+    //const event = response.data;
 
     // 3. Validamos que el evento exista antes de desestructurar
-    if (!event || !event.description) return notFound();
+    //if (!event || !event.description) return notFound();
 
     // 4. Desestructuración limpia y 100% segura
     const {
@@ -124,7 +135,7 @@ const EvenDetailsPage = async ({params}:{params:Promise<{slug:string}>}) => {
                         ):(
                             <p className="text-sm"> Be the firs to book your</p>
                         )}
-                        <BookEvent eventId={event._id} slug={event.slug} />
+                        <BookEvent eventId={event._id.toString()} slug={event.slug} />
                     </div>
                 </aside>
 
@@ -146,4 +157,4 @@ const EvenDetailsPage = async ({params}:{params:Promise<{slug:string}>}) => {
 
     )
 }
-export default EvenDetailsPage
+export default EventDetailsPage

@@ -118,7 +118,7 @@ const EventSchema: Schema = new Schema(
 );
 
 // Índice único en slug para búsquedas rápidas
-EventSchema.index({ slug: 1 });
+//EventSchema.index({ slug: 1 });
 
 // Pre-save hook: genera slug desde title, normaliza fecha y tiempo
 EventSchema.pre('save', function (this: IEvent) {
