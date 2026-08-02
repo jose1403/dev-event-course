@@ -8,7 +8,7 @@ import EventCard from "@/components/EventCard";
 import Event from "@/database/event.model";
 import {connectToDatabase} from "@/lib/mongodb";
 import { cacheLife } from 'next/cache';
-
+export const dynamic = 'force-dynamic';
 // Fuerza a Node.js a usar los DNS de Google en lugar de los del sistema local/WSL
 async function getCachedEvent(slug: string) {
     'use cache';
