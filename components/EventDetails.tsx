@@ -5,18 +5,21 @@ import {getSimilarEventsBySlug} from "@/lib/actions/event.actions";
 import {IEvent} from "@/database/event.model";
 import EventCard from "@/components/EventCard";
 import Event from "@/database/event.model";
+
 import {connectToDatabase} from "@/lib/mongodb";
 import { cacheLife } from 'next/cache';
+import {NextResponse} from "next/server";
 
 
 //export const dynamic = 'force-dynamic';
 
 async function getCachedEvent(slug: string) {
-    'use cache'
-    cacheLife('hours'); // Define el tiempo de vida de la caché (ej: hours, days, max)
-
+    //'use cache'
+    // cacheLife('hours'); // Define el tiempo de vida de la caché (ej: hours, days, max)
     await connectToDatabase();
     const normalizedSlug = slug.toLowerCase();
+
+
     const rawEvent = await Event.findOne({ slug: normalizedSlug }).lean();
 
     if (!rawEvent) return null;
@@ -58,9 +61,11 @@ const EventTags= ({tags}:{tags:string[]})=>(
 const EventDetails = async ({params}:{params:Promise<{ slug: string }>}) => {
 
     const {slug}= await params;
+    console.log("este es mi slug :", slug);
     //const event = await Event.findOne({slug}).lean()
     if (!slug) return notFound();
     const event = await getCachedEvent(slug);
+
     //const request= await fetch(`${BASE_URL}/api/events/${slug}`);
     //if (!request.ok) return notFound();
     if (!event || !event.description) return notFound();
